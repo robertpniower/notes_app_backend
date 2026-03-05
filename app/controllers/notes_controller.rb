@@ -1,22 +1,26 @@
 class NotesController < ApplicationController
 
   def index
-  @project = Project.find(params[:project_id])
-  @notes = @project.notes.includes(:category).all
+  if params[:project_id]
+    # Nested: /projects/1/notes
+    @project = Project.find(params[:project_id])
+    @notes = @project.notes.includes(:latest_version, :category)
+  else
+    # Global: /notes
+    # Fetch the 20 most recent notes across the whole app
+    @notes = Note.includes(:latest_version, :category, :project)
+                .order(updated_at: :desc)
+                .limit(20)
+  end
 
-  # Use a view that doesn't trigger the Project association
+  # We use the :extended view so we get the category and version data
   render json: NoteBlueprint.render(@notes, view: :extended)
-  end
-
+end
   def show
-    @note = Note.find(params[:id])
+  @note = Note.includes(:latest_version).find(params[:id])
 
-    note_versions = @note.note_versions.order(created_at: :desc)
-    @latest_note_version = note_versions.first
-
-    render json: NoteBlueprint.render(@note, context: { latest_note_version: @latest_note_version })
-  end
-
+  render json: NoteBlueprint.render(@note, view: :with_version)
+end
   def new
     @categories = Category.all
     @projects = Project.all
@@ -27,7 +31,7 @@ class NotesController < ApplicationController
     @note = Note.new(note_params)
 
     if @note.save
-      render json: NoteBlueprint.render(@note, context: { latest_note_version: @note.note_versions.first }), status: :created
+      render json: NoteBlueprint.render(@note, view: :with_version), status: :created
     else
       render json: { errors: @note.errors.full_messages }, status: :unprocessable_entity
     end
